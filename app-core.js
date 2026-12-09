@@ -1760,7 +1760,7 @@ function renderPhraseModalContent() {
   const guideNote = document.createElement("div");
   guideNote.className = "help";
   guideNote.style.marginBottom = "10px";
-  guideNote.textContent = "※ 각 문장 칸을 클릭해 글자를 고치면 즉시 자동 저장됩니다. ('~함.' 또는 '~임.'으로 끝맺어 주세요.)";
+  guideNote.textContent = "※ 각 문장 칸을 클릭해 글자를 고치면 즉시 자동 저장되며, 명사형 종결·맞춤법·띄어쓰기 검수 결과도 바로 표시됩니다.";
   body.appendChild(guideNote);
 
   const gKey = phraseEditorState.grade;
@@ -1801,12 +1801,42 @@ function renderPhraseModalContent() {
     const savedHint = document.createElement("span");
     savedHint.textContent = "클릭하여 직접 수정 가능";
 
+    const rightBox = document.createElement("div");
+    rightBox.style.display = "flex";
+    rightBox.style.alignItems = "center";
+    rightBox.style.gap = "8px";
+
+    const poolQaWrap = document.createElement("span");
+    poolQaWrap.className = "qa-badges";
+
     const lenSpan = document.createElement("span");
     lenSpan.textContent = `글자 수: ${sentence.length}자`;
+
+    function updatePoolQa(txtVal) {
+      if (typeof evaluateReportQuality !== "function") return;
+      const qa = evaluateReportQuality(txtVal, []);
+      poolQaWrap.textContent = "";
+      if (qa.isOk) {
+        const okB = document.createElement("span");
+        okB.className = "qa-badge ok";
+        okB.textContent = "검수 통과";
+        poolQaWrap.appendChild(okB);
+      } else {
+        qa.warnings.forEach(w => {
+          const wB = document.createElement("span");
+          wB.className = "qa-badge warn";
+          wB.textContent = w;
+          poolQaWrap.appendChild(wB);
+        });
+      }
+    }
+
+    updatePoolQa(sentence);
 
     ta.addEventListener("input", () => {
       const updated = ta.value;
       lenSpan.textContent = `글자 수: ${updated.length}자`;
+      updatePoolQa(updated);
 
       const dbNow = loadJson(STORAGE_KEYS.MAIN_DB, {});
       if (dbNow[phraseEditorState.subject] && dbNow[phraseEditorState.subject][safeUnitIdx] && dbNow[phraseEditorState.subject][safeUnitIdx].phrases) {
@@ -1817,8 +1847,10 @@ function renderPhraseModalContent() {
       }
     });
 
+    rightBox.appendChild(poolQaWrap);
+    rightBox.appendChild(lenSpan);
     meta.appendChild(savedHint);
-    meta.appendChild(lenSpan);
+    meta.appendChild(rightBox);
     editWrap.appendChild(ta);
     editWrap.appendChild(meta);
 
