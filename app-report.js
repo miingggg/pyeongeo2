@@ -421,6 +421,10 @@ function summarizeSubjectAudit(units, students, subScores) {
   return { gradeCounts, missingScoreStudents, needsReviewCount };
 }
 
+function formatGradeDistributionText(gradeCounts) {
+  return `등급 분포: 매우잘함 ${gradeCounts["1"]} · 잘함 ${gradeCounts["2"]} · 보통 ${gradeCounts["3"]} · 노력요함 ${gradeCounts["4"]}`;
+}
+
 function setGridFilter(filterMode) {
   currentGridFilter = filterMode;
   handleSelectSubjectTab();
@@ -431,7 +435,25 @@ function autoResizeTextarea(el) {
   el.style.height = Math.max(58, el.scrollHeight + 2) + "px";
 }
 
+function ensureSingleSubjectExportButton() {
+  const excelBtn = document.querySelector(".excel-export-btn");
+  if (!excelBtn || !excelBtn.parentElement) return;
+  if (document.getElementById("singleSubjectExcelBtn")) return;
+
+  const singleBtn = document.createElement("button");
+  singleBtn.type = "button";
+  singleBtn.id = "singleSubjectExcelBtn";
+  singleBtn.className = "secondary";
+  singleBtn.style.padding = "9px 14px";
+  singleBtn.style.fontSize = "13.5px";
+  singleBtn.textContent = "📘 현재 과목만 엑셀";
+  singleBtn.onclick = handleDownloadCurrentSubjectExcel;
+  excelBtn.parentElement.insertBefore(singleBtn, excelBtn);
+}
+
 function handleSelectSubjectTab() {
+  ensureSingleSubjectExportButton();
+
   const container = document.getElementById("scoreGridContainer");
   container.textContent = "";
 
@@ -486,7 +508,7 @@ function handleSelectSubjectTab() {
 
   const pillDist = document.createElement("span");
   pillDist.className = "audit-pill";
-  pillDist.textContent = `등급 분포: 1등급 ${audit.gradeCounts["1"]} · 2등급 ${audit.gradeCounts["2"]} · 3등급 ${audit.gradeCounts["3"]} · 4등급 ${audit.gradeCounts["4"]}`;
+  pillDist.textContent = formatGradeDistributionText(audit.gradeCounts);
   statsRow.appendChild(pillDist);
 
   auditPanel.appendChild(statsRow);
@@ -511,9 +533,9 @@ function handleSelectSubjectTab() {
 
   auditPanel.appendChild(filterRow);
 
+  const missingDetail = document.createElement("div");
+  missingDetail.className = "missing-detail-text";
   if (audit.missingScoreStudents.length > 0) {
-    const missingDetail = document.createElement("div");
-    missingDetail.className = "missing-detail-text";
     const previewList = audit.missingScoreStudents
       .slice(0, 8)
       .map(m => `${m.no}번 ${m.name}(${m.missingUnits.join(", ")})`)
@@ -521,6 +543,35 @@ function handleSelectSubjectTab() {
     const extra = audit.missingScoreStudents.length > 8 ? ` 외 ${audit.missingScoreStudents.length - 8}명` : "";
     missingDetail.textContent = `누락 학생: ${previewList}${extra}`;
     auditPanel.appendChild(missingDetail);
+  }
+
+  function refreshLiveAuditSummary() {
+    const latestScores = (loadJson(STORAGE_KEYS.SCORES_DATA, {}))[sub] || {};
+    const nextAudit = summarizeSubjectAudit(units, students, latestScores);
+
+    pillMissing.className = "audit-pill " + (nextAudit.missingScoreStudents.length > 0 ? "warn" : "ok");
+    pillMissing.textContent = nextAudit.missingScoreStudents.length > 0
+      ? `⚠️ 점수 누락 ${nextAudit.missingScoreStudents.length}명`
+      : "✅ 전 단원 점수 입력 완료";
+
+    pillReview.className = "audit-pill " + (nextAudit.needsReviewCount > 0 ? "warn" : "ok");
+    pillReview.textContent = nextAudit.needsReviewCount > 0
+      ? `🔍 평어 확인 필요 ${nextAudit.needsReviewCount}명`
+      : "✅ 평어 검수 통과";
+
+    pillDist.textContent = formatGradeDistributionText(nextAudit.gradeCounts);
+
+    if (nextAudit.missingScoreStudents.length > 0) {
+      const previewList = nextAudit.missingScoreStudents
+        .slice(0, 8)
+        .map(m => `${m.no}번 ${m.name}(${m.missingUnits.join(", ")})`)
+        .join(" / ");
+      const extra = nextAudit.missingScoreStudents.length > 8 ? ` 외 ${nextAudit.missingScoreStudents.length - 8}명` : "";
+      missingDetail.textContent = `누락 학생: ${previewList}${extra}`;
+      if (!missingDetail.parentElement) auditPanel.appendChild(missingDetail);
+    } else if (missingDetail.parentElement) {
+      missingDetail.remove();
+    }
   }
 
   container.appendChild(auditPanel);
@@ -634,7 +685,7 @@ function handleSelectSubjectTab() {
         if (v !== "" && !["1", "2", "3", "4"].includes(v)) {
           inp.value = "";
           inp.classList.add("missing-cell");
-          showStatus("평가 등급은 1, 2, 3, 4 중 하나만 입력할 수 있습니다.", 2000);
+          showStatus("평가 등급은 1(매우잘함), 2(잘함), 3(보통), 4(노력요함) 중 하나만 입력할 수 있습니다.", 2000);
           return;
         }
         inp.classList.toggle("missing-cell", v === "");
@@ -657,6 +708,7 @@ function handleSelectSubjectTab() {
           allScores[sub][stu.no].modified = true;
           saveJson(STORAGE_KEYS.SCORES_DATA, allScores);
           updateRowQaBadges(allScores[sub][stu.no].grades, editor.value);
+          refreshLiveAuditSummary();
         }
       });
 
@@ -755,6 +807,7 @@ function handleSelectSubjectTab() {
         statusTag.textContent = "";
       }
       updateRowQaBadges(allScores[sub][stu.no].grades, newText);
+      refreshLiveAuditSummary();
     });
 
     metaRow.appendChild(statusTag);
@@ -993,8 +1046,120 @@ function showReportBox(lines) {
 }
 
 // ==========================================================================
-// 엑셀(.xlsx) 내보내기: [전과목_한눈에_보기] 요약 시트(1번 탭) + 과목별 상세 시트
+// 엑셀(.xlsx) 내보내기: 현재 과목만 선택 내보내기 + 전과목 통합 내보내기
 // ==========================================================================
+function buildStyledSubjectSheet(wb, sub, sIdx, units, students, subScores, usedSheetNames, headerColors, thinBorder, mediumBottomBorder) {
+  const header = ["번호", "성명", ...units.map(u => u.unitName), "교과별 종합 평어"];
+  const totalCols = header.length;
+  const rows = [header];
+
+  students.forEach(stu => {
+    const rec = subScores[stu.no] || { grades: {}, report: "" };
+    const gradeCells = units.map(u => (rec.grades && rec.grades[u.unitName]) ? rec.grades[u.unitName] : "");
+    rows.push([stu.no, stu.name, ...gradeCells, rec.report || ""]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const headerBg = headerColors[sIdx % headerColors.length];
+
+  for (let c = 0; c < totalCols; c++) {
+    const cellRef = XLSX.utils.encode_cell({ r: 0, c: c });
+    if (!ws[cellRef]) continue;
+    ws[cellRef].s = {
+      fill: { fgColor: { rgb: headerBg } },
+      font: { name: "맑은 고딕", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
+      alignment: { horizontal: "center", vertical: "center", wrapText: true },
+      border: mediumBottomBorder
+    };
+  }
+
+  for (let r = 1; r <= students.length; r++) {
+    const isEvenRow = (r % 2 === 0);
+    const rowBg = isEvenRow ? "F8FAFC" : "FFFFFF";
+
+    for (let c = 0; c < totalCols; c++) {
+      const cellRef = XLSX.utils.encode_cell({ r: r, c: c });
+      if (!ws[cellRef]) ws[cellRef] = { t: "s", v: "" };
+
+      const isReportCol = (c === totalCols - 1);
+      const isNameCol = (c === 1);
+
+      ws[cellRef].s = {
+        fill: { fgColor: { rgb: isReportCol ? (isEvenRow ? "FFFDF5" : "FFFFFF") : rowBg } },
+        font: {
+          name: "맑은 고딕",
+          sz: 10.5,
+          bold: isNameCol,
+          color: { rgb: "1E293B" }
+        },
+        alignment: {
+          horizontal: isReportCol ? "left" : "center",
+          vertical: "center",
+          wrapText: isReportCol
+        },
+        border: thinBorder
+      };
+    }
+  }
+
+  ws["!cols"] = [
+    { wch: 7 },
+    { wch: 11 },
+    ...units.map(() => ({ wch: 22 })),
+    { wch: 80 }
+  ];
+
+  const rowHeights = [{ hpt: 30 }];
+  for (let r = 1; r <= students.length; r++) {
+    const reportText = String(rows[r][totalCols - 1] || "");
+    const estimatedLines = Math.max(2, Math.ceil(reportText.length / 46));
+    rowHeights.push({ hpt: Math.max(36, estimatedLines * 18) });
+  }
+  ws["!rows"] = rowHeights;
+
+  let safeSheetName = sub.replace(/[\\/?*\[\]:]/g, "_").slice(0, 31) || `과목_${sIdx + 1}`;
+  while (usedSheetNames.has(safeSheetName)) {
+    safeSheetName = safeSheetName.slice(0, 28) + "_" + (sIdx + 1);
+  }
+  usedSheetNames.add(safeSheetName);
+  XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
+}
+
+function handleDownloadCurrentSubjectExcel() {
+  const sub = document.getElementById("activeSubjectSelect").value;
+  const mainDb = loadJson(STORAGE_KEYS.MAIN_DB, {});
+  const students = loadJson(STORAGE_KEYS.STUDENTS, []);
+  const allScores = loadJson(STORAGE_KEYS.SCORES_DATA, {});
+
+  if (!sub || !mainDb[sub] || students.length === 0) {
+    return alert("내보낼 현재 과목 또는 학생 명렬표 데이터가 없습니다.");
+  }
+
+  const headerColors = ["5C6BC0", "26A69A", "66BB6A", "FFA726", "EF5350", "AB47BC", "29B6F6", "8D6E63", "78909C"];
+  const thinBorder = {
+    top: { style: "thin", color: { rgb: "CBD5E1" } },
+    bottom: { style: "thin", color: { rgb: "CBD5E1" } },
+    left: { style: "thin", color: { rgb: "CBD5E1" } },
+    right: { style: "thin", color: { rgb: "CBD5E1" } }
+  };
+  const mediumBottomBorder = {
+    top: { style: "thin", color: { rgb: "242138" } },
+    bottom: { style: "medium", color: { rgb: "242138" } },
+    left: { style: "thin", color: { rgb: "242138" } },
+    right: { style: "thin", color: { rgb: "242138" } }
+  };
+
+  const wb = XLSX.utils.book_new();
+  const usedSheetNames = new Set();
+  buildStyledSubjectSheet(wb, sub, 0, mainDb[sub], students, allScores[sub] || {}, usedSheetNames, headerColors, thinBorder, mediumBottomBorder);
+
+  const termLabel = (localStorage.getItem(STORAGE_KEYS.TERM_LABEL) || "").trim();
+  const safeSubFile = sub.replace(/[\\/?*\[\]:\s]+/g, "_");
+  const fileName = (termLabel ? termLabel.replace(/\s+/g, "_") + "_" : "") + `${safeSubFile}_교과평어.xlsx`;
+  XLSX.writeFile(wb, fileName);
+  showStatus(`[${sub}] 과목 엑셀 파일(${fileName})을 저장했습니다.`, 4000);
+}
+
 function handleDownloadExcel() {
   const mainDb = loadJson(STORAGE_KEYS.MAIN_DB, {});
   const students = loadJson(STORAGE_KEYS.STUDENTS, []);
@@ -1102,82 +1267,7 @@ function handleDownloadExcel() {
   const usedSheetNames = new Set(["전과목_한눈에_보기"]);
 
   subjects.forEach((sub, sIdx) => {
-    const units = mainDb[sub];
-    const subScores = allScores[sub] || {};
-    const header = ["번호", "성명", ...units.map(u => u.unitName), "교과별 종합 평어"];
-    const totalCols = header.length;
-    const rows = [header];
-
-    students.forEach(stu => {
-      const rec = subScores[stu.no] || { grades: {}, report: "" };
-      const gradeCells = units.map(u => (rec.grades && rec.grades[u.unitName]) ? rec.grades[u.unitName] : "");
-      rows.push([stu.no, stu.name, ...gradeCells, rec.report || ""]);
-    });
-
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    const headerBg = headerColors[sIdx % headerColors.length];
-
-    for (let c = 0; c < totalCols; c++) {
-      const cellRef = XLSX.utils.encode_cell({ r: 0, c: c });
-      if (!ws[cellRef]) continue;
-      ws[cellRef].s = {
-        fill: { fgColor: { rgb: headerBg } },
-        font: { name: "맑은 고딕", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
-        alignment: { horizontal: "center", vertical: "center", wrapText: true },
-        border: mediumBottomBorder
-      };
-    }
-
-    for (let r = 1; r <= students.length; r++) {
-      const isEvenRow = (r % 2 === 0);
-      const rowBg = isEvenRow ? "F8FAFC" : "FFFFFF";
-
-      for (let c = 0; c < totalCols; c++) {
-        const cellRef = XLSX.utils.encode_cell({ r: r, c: c });
-        if (!ws[cellRef]) ws[cellRef] = { t: "s", v: "" };
-
-        const isReportCol = (c === totalCols - 1);
-        const isNameCol = (c === 1);
-
-        ws[cellRef].s = {
-          fill: { fgColor: { rgb: isReportCol ? (isEvenRow ? "FFFDF5" : "FFFFFF") : rowBg } },
-          font: {
-            name: "맑은 고딕",
-            sz: 10.5,
-            bold: isNameCol,
-            color: { rgb: "1E293B" }
-          },
-          alignment: {
-            horizontal: isReportCol ? "left" : "center",
-            vertical: "center",
-            wrapText: isReportCol
-          },
-          border: thinBorder
-        };
-      }
-    }
-
-    ws["!cols"] = [
-      { wch: 7 },
-      { wch: 11 },
-      ...units.map(() => ({ wch: 22 })),
-      { wch: 80 }
-    ];
-
-    const rowHeights = [{ hpt: 30 }];
-    for (let r = 1; r <= students.length; r++) {
-      const reportText = String(rows[r][totalCols - 1] || "");
-      const estimatedLines = Math.max(2, Math.ceil(reportText.length / 46));
-      rowHeights.push({ hpt: Math.max(36, estimatedLines * 18) });
-    }
-    ws["!rows"] = rowHeights;
-
-    let safeSheetName = sub.replace(/[\\/?*\[\]:]/g, "_").slice(0, 31) || `과목_${sIdx + 1}`;
-    while (usedSheetNames.has(safeSheetName)) {
-      safeSheetName = safeSheetName.slice(0, 28) + "_" + (sIdx + 1);
-    }
-    usedSheetNames.add(safeSheetName);
-    XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
+    buildStyledSubjectSheet(wb, sub, sIdx, mainDb[sub], students, allScores[sub] || {}, usedSheetNames, headerColors, thinBorder, mediumBottomBorder);
   });
 
   const termLabel = (localStorage.getItem(STORAGE_KEYS.TERM_LABEL) || "").trim();
