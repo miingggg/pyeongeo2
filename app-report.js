@@ -1,7 +1,77 @@
 // ==========================================================================
-// 3단계: 나이스 교과평가 엑셀 자동 파싱 + 점수 누락·평어 검수 + 점수 입력 표 + 엑셀 출력
+// 3단계: 나이스 교과평가 엑셀 자동 파싱 + 맞춤법·명사형 검수 + 점수 입력 표 + 엑셀 출력
 // ==========================================================================
 let currentGridFilter = "all"; // "all" | "missing_score" | "needs_review"
+
+const KOREAN_SPELLING_RULES = [
+  { pattern: /할수있/g, hint: "할수있 → 할 수 있" },
+  { pattern: /할수없/g, hint: "할수없 → 할 수 없" },
+  { pattern: /([가-힣])수있/g, hint: "수있 → 수 있" },
+  { pattern: /([가-힣])수없/g, hint: "수없 → 수 없" },
+  { pattern: /([가-힣]{2,})할수(?=\s|[.,]|$)/g, hint: "할수 → 할 수" },
+  { pattern: /([가-힣])것같/g, hint: "것같 → 것 같" },
+  { pattern: /뿐만아니라/g, hint: "뿐만아니라 → 뿐만 아니라" },
+  { pattern: /([가-힣])뿐아니라/g, hint: "뿐아니라 → 뿐 아니라" },
+  { pattern: /는데도불구하고/g, hint: "는데도불구하고 → 는데도 불구하고" },
+  { pattern: /([가-힣])지못하/g, hint: "지못하 → 지 못하" },
+  { pattern: /([가-힣])지않/g, hint: "지않 → 지 않" },
+  { pattern: /([가-힣])게되/g, hint: "게되 → 게 되" },
+  { pattern: /되요/g, hint: "되요 → 돼요/됨" },
+  { pattern: /안되([는고며서면.])/g, hint: "안되 → 안 돼" },
+  { pattern: /안됀/g, hint: "안됀 → 안 된" },
+  { pattern: /몇일/g, hint: "몇일 → 며칠" },
+  { pattern: /금새/g, hint: "금새 → 금세" },
+  { pattern: /어떻해/g, hint: "어떻해 → 어떻게" },
+  { pattern: /역활/g, hint: "역활 → 역할" },
+  { pattern: /설레임/g, hint: "설레임 → 설렘" },
+  { pattern: /바램/g, hint: "바램 → 바람" },
+  { pattern: /일찍히/g, hint: "일찍히 → 일찍이" },
+  { pattern: /깨끗히/g, hint: "깨끗히 → 깨끗이" },
+  { pattern: /꼼꼼히(?![가-힣])/g, hint: null },
+  { pattern: /곰곰히/g, hint: "곰곰히 → 곰곰이" },
+  { pattern: /깊숙히/g, hint: "깊숙히 → 깊숙이" },
+  { pattern: /([가-힣])으로서([가-힣])/g, hint: null },
+  { pattern: /(을를|를을|이가|은는|와과)/g, hint: "조사 중복 확인" },
+  { pattern: /\s{2,}/g, hint: "중복 띄어쓰기" },
+  { pattern: /\s+[.,!?]/g, hint: "문장부호 앞 띄어쓰기" }
+];
+
+function checkNominalEnding(txt) {
+  const sentences = String(txt || "")
+    .split(/(?<=[.!?])\s+/)
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  if (sentences.length === 0) return true;
+
+  const nominalEndRegex = /(함|임|음|됨|짐|움|기|력|태도|모습|능력|수준|특징|성향|자세|역량|이해|표현|활용|참여|실천|탐구|발표|정리|분석|해결|협동|배려)[.!]?$/;
+  const nonNominalVerbRegex = /(한다|했다|된다|됐다|이다|였다|습니다|ㅂ니다|했다|한다|한다\.|했다\.|이다\.|였다\.|습니다\.|ㅂ니다\.)$/;
+
+  for (const sent of sentences) {
+    if (nonNominalVerbRegex.test(sent)) {
+      return false;
+    }
+    if (!nominalEndRegex.test(sent)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function checkKoreanSpellingAndSpacing(txt) {
+  const issues = [];
+  const str = String(txt || "");
+  for (const rule of KOREAN_SPELLING_RULES) {
+    if (!rule.hint) continue;
+    rule.pattern.lastIndex = 0;
+    if (rule.pattern.test(str)) {
+      if (!issues.includes(rule.hint)) {
+        issues.push(rule.hint);
+      }
+    }
+  }
+  return issues;
+}
 
 function renderSubjectDropdown(mainDb) {
   const sel = document.getElementById("activeSubjectSelect");
@@ -359,7 +429,7 @@ function detectSubjectFromNeisRows(rows, fileName, mainDb, fallbackSub) {
 }
 
 // ==========================================================================
-// 점수 누락 및 평어 품질 검수 헬퍼
+// 점수 누락 및 평어 품질·맞춤법·명사형 종결 검수 헬퍼
 // ==========================================================================
 function evaluateReportQuality(reportText, missingUnitNames) {
   const txt = String(reportText || "").trim();
@@ -377,8 +447,11 @@ function evaluateReportQuality(reportText, missingUnitNames) {
   } else if (txt.length > 500) {
     warnings.push("분량 초과(>500자)");
   }
-  if (!txt.endsWith("함.") && !txt.endsWith("임.")) {
-    warnings.push("종결 확인(~함./~임.)");
+  if (!txt.endsWith(".") && !txt.endsWith("!")) {
+    warnings.push("마침표 누락");
+  }
+  if (!checkNominalEnding(txt)) {
+    warnings.push("명사형 종결 확인(~함./~임.)");
   }
   if (["\"", "'"].some(q => txt.includes(q))) {
     warnings.push("따옴표 포함");
@@ -389,6 +462,11 @@ function evaluateReportQuality(reportText, missingUnitNames) {
       warnings.push(`금칙어(${hit})`);
     }
   }
+
+  const spellingIssues = checkKoreanSpellingAndSpacing(txt);
+  spellingIssues.slice(0, 2).forEach(sp => {
+    warnings.push(`맞춤법(${sp})`);
+  });
 
   return { warnings, isOk: warnings.length === 0 };
 }
@@ -484,8 +562,8 @@ function handleSelectSubjectTab() {
   const pillReview = document.createElement("span");
   pillReview.className = "audit-pill " + (audit.needsReviewCount > 0 ? "warn" : "ok");
   pillReview.textContent = audit.needsReviewCount > 0
-    ? `🔍 평어 확인 필요 ${audit.needsReviewCount}명`
-    : "✅ 평어 검수 통과";
+    ? `🔍 평어·맞춤법 확인 ${audit.needsReviewCount}명`
+    : "✅ 평어·맞춤법 검수 통과";
   statsRow.appendChild(pillReview);
 
   const pillDist = document.createElement("span");
@@ -501,7 +579,7 @@ function handleSelectSubjectTab() {
   const filters = [
     { id: "all", label: `전체 보기 (${students.length})` },
     { id: "missing_score", label: `점수 누락만 보기 (${audit.missingScoreStudents.length})` },
-    { id: "needs_review", label: `평어 검수·미작성만 보기 (${audit.needsReviewCount})` }
+    { id: "needs_review", label: `평어·맞춤법 확인만 보기 (${audit.needsReviewCount})` }
   ];
 
   filters.forEach(f => {
@@ -538,8 +616,8 @@ function handleSelectSubjectTab() {
 
     pillReview.className = "audit-pill " + (nextAudit.needsReviewCount > 0 ? "warn" : "ok");
     pillReview.textContent = nextAudit.needsReviewCount > 0
-      ? `🔍 평어 확인 필요 ${nextAudit.needsReviewCount}명`
-      : "✅ 평어 검수 통과";
+      ? `🔍 평어·맞춤법 확인 ${nextAudit.needsReviewCount}명`
+      : "✅ 평어·맞춤법 검수 통과";
 
     pillDist.textContent = formatGradeDistributionText(nextAudit.gradeCounts);
 
@@ -587,7 +665,7 @@ function handleSelectSubjectTab() {
 
   const thead = document.createElement("thead");
   const headTr = document.createElement("tr");
-  ["번호", "성명", ...units.map(u => u.unitName), "교과별 종합 평어 (직접 수정 · 실시간 검수)", "개별 산출"].forEach(hText => {
+  ["번호", "성명", ...units.map(u => u.unitName), "교과별 종합 평어 (직접 수정 · 실시간 맞춤법/명사형 검수)", "개별 산출"].forEach(hText => {
     const th = document.createElement("th");
     th.textContent = hText;
     headTr.appendChild(th);
@@ -970,6 +1048,10 @@ function computeSubjectReports(subjectName, allowForceOverwrite) {
       return;
     }
 
+    if (allowForceOverwrite && existingReport !== "") {
+      record.variantOffset = (Number(record.variantOffset) || 0) + 1;
+    }
+
     const newReport = buildStudentSentence(units, studentNo, record.grades, record.variantOffset);
     if (!newReport) {
       if (allowForceOverwrite || isScoreModified) {
@@ -993,7 +1075,27 @@ function computeSubjectReports(subjectName, allowForceOverwrite) {
 function handleGenerateCurrentSubjectReport() {
   const sub = document.getElementById("activeSubjectSelect").value;
   if (!sub) return alert("과목을 먼저 선택해 주세요.");
-  const allowForceOverwrite = document.getElementById("overwriteReportsCheck").checked;
+
+  const mainDb = loadJson(STORAGE_KEYS.MAIN_DB, {});
+  const students = loadJson(STORAGE_KEYS.STUDENTS, []);
+  const allScores = loadJson(STORAGE_KEYS.SCORES_DATA, {});
+  const subScores = allScores[sub] || {};
+
+  const hasExistingReports = students.some(stu => {
+    const rec = subScores[stu.no];
+    return rec && String(rec.report || "").trim() !== "";
+  });
+
+  let allowForceOverwrite = false;
+  if (hasExistingReports && (mainDb[sub] || []).length > 0) {
+    allowForceOverwrite = confirm(
+      `[${sub}] 과목에 이미 작성된 평어가 있습니다.\n\n` +
+      `기존·직접 수정된 평어까지 새 문장으로 전부 다시 산출할까요?\n` +
+      `• [확인]: 점수 미수정·직접 수정 문장까지 모두 새로 산출\n` +
+      `• [취소]: 점수가 바뀐 학생·미작성 학생만 산출하고 기존 평어 유지`
+    );
+  }
+
   const res = computeSubjectReports(sub, allowForceOverwrite);
   handleSelectSubjectTab();
   showReportBox([`✅ [${sub}] 평어 산출 완료: 새로 기록·갱신 ${res.written}명 / 기존·직접 수정 평어 유지 ${res.preserved}명`]);
@@ -1003,10 +1105,9 @@ function handleGenerateAllReports() {
   const mainDb = loadJson(STORAGE_KEYS.MAIN_DB, {});
   const subjects = Object.keys(mainDb);
   if (subjects.length === 0) return alert("등록된 과목 DB가 없습니다.");
-  const allowForceOverwrite = document.getElementById("overwriteReportsCheck").checked;
   const lines = [];
   subjects.forEach(sub => {
-    const res = computeSubjectReports(sub, allowForceOverwrite);
+    const res = computeSubjectReports(sub, false);
     lines.push(`✅ [${sub}] 새로 기록·갱신 ${res.written}명 / 기존·직접 수정 평어 유지 ${res.preserved}명`);
   });
   handleSelectSubjectTab();
