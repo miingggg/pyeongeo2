@@ -9,6 +9,12 @@ const MODEL_PRIORITY = [
   "gemini-flash-latest"
 ];
 const TARGET_COUNTS = { "1": 25, "2": 15, "3": 5, "4": 5 };
+const GRADE_LABELS = {
+  "1": "매우잘함",
+  "2": "잘함",
+  "3": "보통",
+  "4": "노력요함"
+};
 const FORBIDDEN_WORDS = [
   "완벽", "동학년 대비", "탁월", "영재성", "단연",
   "최고", "전문가 수준", "무척", "실수없이", "실수 없이"
@@ -27,6 +33,7 @@ let classifiedItems = [];
 let currentJobId = "";
 let isGenerating = false;
 let selectedEvalFile = null;
+let phraseEditorState = { subject: "", unitIdx: 0, grade: "1" };
 
 // ==========================================================================
 // 3단계 드롭다운 메뉴 및 사용 설명서 모달 제어
@@ -70,6 +77,7 @@ function handleBackdropClick(event) {
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") {
     closeGuideModal();
+    closePhraseModal();
   }
 });
 
@@ -171,6 +179,7 @@ window.onload = function() {
   setupDropZone("studentDropZone", (_fileList, firstFile) => processStudentFile(firstFile));
   setupDropZone("evalDropZone", (_fileList, firstFile) => setEvalFileSelection(firstFile));
   setupDropZone("neisScoreDropZone", fileList => processNeisScoreFiles(fileList));
+  ensurePhraseModalElement();
   refreshAllViews();
 };
 
@@ -216,7 +225,7 @@ function refreshAllViews() {
 }
 
 // ==========================================================================
-// 0단계: 학기 표기, 백업/복원, 새 학기 리셋, API 키 저장 및 연결 테스트
+// 0단계: 학기 표기, 백업/복원(임시 작업 포함), 새 학기 리셋, API 키
 // ==========================================================================
 function handleSaveTermLabel() {
   const val = document.getElementById("termLabelInput").value.trim();
@@ -233,7 +242,7 @@ function handleNewTermReset() {
   const currentTerm = localStorage.getItem(STORAGE_KEYS.TERM_LABEL) || "현재 학기";
   const confirmMsg =
     `[${currentTerm}] 데이터를 초기화하고 새 학기를 시작하시겠습니까?\n\n` +
-    `• 삭제 항목: 학기 표기, 학생 명렬표, 평가도구 평어 DB, 평가 점수 및 산출된 평어\n` +
+    `• 삭제 항목: 학기 표기, 학생 명렬표, 평가도구 평어 DB, 평가 점수 및 산출된 평어, 임시 작업\n` +
     `• 유지 항목: 저장된 Gemini API 키 (재입력 불필요)\n\n` +
     `※ 이번 학기 자료 보관이 필요하다면 먼저 [💾 백업]이나 [엑셀 다운로드]를 실행해 주세요.`;
 
@@ -251,7 +260,7 @@ function handleNewTermReset() {
 
   document.getElementById("studentTextInput").value = "";
   document.getElementById("evalTextInput").value = "";
-  document.getElementById("evalFileLabel").textContent = "여기로 평가계획서 파일(.hwp, .hwpx, .pdf, .txt)을 드래그하거나 클릭하여 선택하세요";
+  document.getElementById("evalFileLabel").textContent = "여기로 평가도구 파일(.hwp, .hwpx, .pdf, .txt)을 드래그하거나 클릭하여 선택하세요";
   document.getElementById("progressBox").style.display = "none";
   document.getElementById("reportResultBox").style.display = "none";
 
@@ -264,12 +273,14 @@ function handleNewTermReset() {
 }
 
 function handleExportBackupJson() {
+  const activeJob = loadJson(STORAGE_KEYS.ACTIVE_JOB, null);
   const backupObj = {
     exportedAt: new Date().toISOString(),
     termLabel: localStorage.getItem(STORAGE_KEYS.TERM_LABEL) || "",
     students: loadJson(STORAGE_KEYS.STUDENTS, []),
     mainDb: loadJson(STORAGE_KEYS.MAIN_DB, {}),
-    scores: loadJson(STORAGE_KEYS.SCORES_DATA, {})
+    scores: loadJson(STORAGE_KEYS.SCORES_DATA, {}),
+    activeJob: activeJob
   };
   const blob = new Blob([JSON.stringify(backupObj, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
@@ -278,6 +289,7 @@ function handleExportBackupJson() {
   a.download = `${prefix}민주쌤_교과평어_데이터백업.json`;
   a.click();
   URL.revokeObjectURL(a.href);
+  showStatus(activeJob ? "명렬표·DB·점수 및 미반영 임시 작업까지 백업했습니다." : "백업 파일을 저장했습니다.", 3500);
 }
 
 function handleImportBackupJson(event) {
@@ -287,13 +299,27 @@ function handleImportBackupJson(event) {
   reader.onload = function(e) {
     try {
       const parsed = JSON.parse(e.target.result);
-      if (!confirm("선택한 백업 파일로 현재 브라우저의 명렬표·평어 DB·점수 데이터를 복원하시겠습니까?")) return;
+      const hasActive = Boolean(parsed.activeJob && parsed.activeJob.jobId);
+      if (!confirm(`선택한 백업 파일로 데이터를 복원하시겠습니까?${hasActive ? "\n(미반영 임시 작업도 함께 복원됩니다.)" : ""}`)) return;
+
       if (parsed.termLabel !== undefined) localStorage.setItem(STORAGE_KEYS.TERM_LABEL, parsed.termLabel);
       if (Array.isArray(parsed.students)) saveJson(STORAGE_KEYS.STUDENTS, parsed.students);
       if (parsed.mainDb && typeof parsed.mainDb === "object") saveJson(STORAGE_KEYS.MAIN_DB, parsed.mainDb);
       if (parsed.scores && typeof parsed.scores === "object") saveJson(STORAGE_KEYS.SCORES_DATA, parsed.scores);
+
+      if (hasActive) {
+        saveJson(STORAGE_KEYS.ACTIVE_JOB, parsed.activeJob);
+        currentJobId = "";
+        classifiedItems = [];
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.ACTIVE_JOB);
+        currentJobId = "";
+        classifiedItems = [];
+      }
+
+      renderClassificationReview();
       refreshAllViews();
-      showStatus("백업 파일에서 데이터를 복원했습니다.", 3000);
+      showStatus(hasActive ? "백업 및 미반영 임시 작업을 복원했습니다. [기존 작업 이어받기]를 눌러 계속하세요." : "백업 파일에서 데이터를 복원했습니다.", 4000);
     } catch (err) {
       alert("백업 파일 형식이 올바르지 않습니다: " + err.message);
     } finally {
@@ -432,7 +458,7 @@ function confirmAndSaveStudents(parsedStudents) {
 }
 
 // ==========================================================================
-// 한글(.hwp / .hwpx) 파일 텍스트 및 명렬표 추출기 (구형 .hwp OLE2 바이너리 지원)
+// 한글(.hwp / .hwpx) 파일 텍스트 및 명렬표 추출기
 // ==========================================================================
 function isOle2Binary(arrayBuffer) {
   const bytes = new Uint8Array(arrayBuffer);
@@ -669,11 +695,7 @@ function parseStudentsFromRawText(rawText) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    if (line === "번호" || line === "반/번호") {
-      rosterStarted = true;
-      continue;
-    }
-    if (line === "이름" || line === "성명" || line === "번호 이름" || line === "번호 성명") {
+    if (line === "번호" || line === "반/번호" || line === "이름" || line === "성명" || line === "번호 이름" || line === "번호 성명") {
       rosterStarted = true;
       continue;
     }
@@ -759,7 +781,7 @@ function handleStudentText() {
     }
     if (pendingNo !== null) {
       const name = line.trim();
-      if (name !== "성명" && name !== "이름") students.push({ no: pendingNo, name });
+      if (name !== "성명" && name !== "이름") students.push({ no, name });
       pendingNo = null;
     } else {
       return alert(`출석 번호 없이 이름만 입력된 줄("${line}")이 있어 저장을 거절했습니다.`);
@@ -820,14 +842,14 @@ async function processStudentFile(fileOrList) {
 }
 
 // ==========================================================================
-// 2단계: 평가도구 드래그·첨부 및 분류 · 단원별 생성 · DB 반영
+// 2단계: 평가도구 드래그·첨부 및 분류 · 단원별 생성 · DB 반영 · 문장 미리보기/교체
 // ==========================================================================
 function setEvalFileSelection(fileOrList) {
   const file = Array.isArray(fileOrList) ? fileOrList[0] : fileOrList;
   if (!file) return;
   const ext = file.name.split(".").pop().toLowerCase();
   if (!["hwp", "hwpx", "pdf", "txt"].includes(ext)) {
-    return alert("평가계획서는 .hwp, .hwpx, .pdf, .txt 파일만 지원합니다.");
+    return alert("평가도구는 .hwp, .hwpx, .pdf, .txt 파일만 지원합니다.");
   }
   selectedEvalFile = file;
   const label = document.getElementById("evalFileLabel");
@@ -1143,7 +1165,7 @@ async function generateUnitPhrases(subjectName, unitName, rawContent) {
 2. 문장 개수는 무조건 "1": 25문장, "2": 15문장, "3": 5문장, "4": 5문장으로 서로 겹치지 않게 작성한다.
 3. 배열의 각 원소는 반드시 마침표가 1개만 있는 '단일 문장(1문장)'으로 80~120자 내외로 작성한다. (한 항목에 2문장 이상 이어 쓰기 절대 금지)
 4. 문장 내부에 큰따옴표(")나 작은따옴표(')를 절대 넣지 않는다.
-5. '완벽', '동학년 대비', '탁월', '영재성', '단연', '최고', '전문가 수준', '무척', '실수없이' 등 과한 미사여구를 절대 쓰지 않고 담백하게 기술한다.
+5. '완벽', '동학년 대비', '탁월', '영재성', '단연', '최고', '전문가 수준', '무척', '실수없이', '실수 없이' 등 과한 미사여구를 절대 쓰지 않고 담백하게 기술한다.
 6. 모든 문장은 반드시 '~함.' 또는 '~임.'으로 끝맺는다.
 7. 초등학교 교육과정 수준의 자연스러운 어휘만 사용한다.
 
@@ -1329,7 +1351,7 @@ async function handleStartGeneration(onlyRetryable) {
   if (failCount > 0) {
     let msg = `총 ${targets.length}개 중 ${failCount}개 단원에서 오류 또는 문장 수 부족이 발생했습니다.\n완료된 과목만 먼저 반영한 뒤, 남은 과목은 [실패·미생성 단원만 재시도]로 이어서 완료할 수 있습니다.`;
     if (allShortages.length > 0) {
-      msg += "\n\n[부족 상세]\n" + allShortages.map(s => `- ${s.subjectName} > ${s.unitName} > ${s.grade}등급: ${s.missing}개 부족 (${s.current}/${s.target})`).join("\n");
+      msg += "\n\n[부족 상세]\n" + allShortages.map(s => `- ${s.subjectName} > ${s.unitName} > ${GRADE_LABELS[s.grade]}: ${s.missing}개 부족 (${s.current}/${s.target})`).join("\n");
     }
     progText.textContent = `일부 단원 미완료 (${failCount}개 단원 확인 필요). 완료된 과목부터 먼저 반영하거나 재시도해 주세요.`;
     alert(msg);
@@ -1604,6 +1626,14 @@ function renderMainSubjects(mainDb) {
     infoDiv.appendChild(title);
     infoDiv.appendChild(unitDesc);
 
+    const btnGroup = document.createElement("div");
+    btnGroup.className = "row";
+
+    const editBtn = document.createElement("button");
+    editBtn.className = "secondary";
+    editBtn.textContent = "문장 보기·편집";
+    editBtn.onclick = () => openPhraseModal(sub, 0, "1");
+
     const delBtn = document.createElement("button");
     delBtn.className = "danger";
     delBtn.textContent = "삭제";
@@ -1616,8 +1646,200 @@ function renderMainSubjects(mainDb) {
       showStatus(`[${sub}] 과목이 삭제되었습니다.`, 2500);
     };
 
+    btnGroup.appendChild(editBtn);
+    btnGroup.appendChild(delBtn);
+
     item.appendChild(infoDiv);
-    item.appendChild(delBtn);
+    item.appendChild(btnGroup);
     list.appendChild(item);
   });
+}
+
+// ==========================================================================
+// 단원별 등급 문장(25/15/5/5) 미리보기 · 삭제 · 1문장 추가 생성 모달
+// ==========================================================================
+function ensurePhraseModalElement() {
+  if (document.getElementById("phraseModalBackdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.id = "phraseModalBackdrop";
+  backdrop.className = "modal-backdrop";
+  backdrop.onclick = e => {
+    if (e.target.id === "phraseModalBackdrop") closePhraseModal();
+  };
+
+  backdrop.innerHTML = `
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="phraseModalTitle">
+      <div class="modal-header">
+        <h3 id="phraseModalTitle">📝 단원별 등급 문장 미리보기 · 편집</h3>
+        <button class="danger" onclick="closePhraseModal()">닫기</button>
+      </div>
+      <div class="modal-body" id="phraseModalBody"></div>
+      <div class="modal-footer">
+        <button onclick="closePhraseModal()">완료 및 닫기</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(backdrop);
+}
+
+function openPhraseModal(subjectName, unitIdx = 0, grade = "1") {
+  ensurePhraseModalElement();
+  phraseEditorState = { subject: subjectName, unitIdx: Number(unitIdx) || 0, grade: String(grade || "1") };
+  renderPhraseModalContent();
+  document.getElementById("phraseModalBackdrop").classList.add("open");
+}
+
+function closePhraseModal() {
+  const el = document.getElementById("phraseModalBackdrop");
+  if (el) el.classList.remove("open");
+}
+
+function renderPhraseModalContent() {
+  const body = document.getElementById("phraseModalBody");
+  if (!body) return;
+  body.textContent = "";
+
+  const mainDb = loadJson(STORAGE_KEYS.MAIN_DB, {});
+  const units = mainDb[phraseEditorState.subject] || [];
+  if (units.length === 0) {
+    body.textContent = "선택된 과목의 단원 문장 데이터가 없습니다.";
+    return;
+  }
+
+  const safeUnitIdx = Math.min(Math.max(0, phraseEditorState.unitIdx), units.length - 1);
+  phraseEditorState.unitIdx = safeUnitIdx;
+  const currentUnit = units[safeUnitIdx];
+  if (!currentUnit.phrases) currentUnit.phrases = { "1": [], "2": [], "3": [], "4": [] };
+
+  document.getElementById("phraseModalTitle").textContent = `📝 [${phraseEditorState.subject}] 문장 미리보기 · 교체`;
+
+  const topBar = document.createElement("div");
+  topBar.className = "row";
+  topBar.style.marginBottom = "12px";
+
+  const unitSel = document.createElement("select");
+  unitSel.style.maxWidth = "340px";
+  units.forEach((u, idx) => {
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = `${idx + 1}. ${u.unitName}`;
+    unitSel.appendChild(opt);
+  });
+  unitSel.value = String(safeUnitIdx);
+  unitSel.onchange = () => {
+    phraseEditorState.unitIdx = Number(unitSel.value);
+    renderPhraseModalContent();
+  };
+  topBar.appendChild(unitSel);
+
+  const addOneBtn = document.createElement("button");
+  addOneBtn.type = "button";
+  addOneBtn.className = "secondary";
+  addOneBtn.textContent = "✨ 이 등급 1문장 새로 뽑기";
+  addOneBtn.onclick = () => handleGenerateSinglePoolSentence();
+  topBar.appendChild(addOneBtn);
+
+  body.appendChild(topBar);
+
+  const gradeTabs = document.createElement("div");
+  gradeTabs.className = "tabs";
+  ["1", "2", "3", "4"].forEach(g => {
+    const list = currentUnit.phrases[g] || [];
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "tab-btn" + (phraseEditorState.grade === g ? " active" : "");
+    btn.textContent = `${GRADE_LABELS[g]} (${list.length}/${TARGET_COUNTS[g]})`;
+    btn.onclick = () => {
+      phraseEditorState.grade = g;
+      renderPhraseModalContent();
+    };
+    gradeTabs.appendChild(btn);
+  });
+  body.appendChild(gradeTabs);
+
+  const gKey = phraseEditorState.grade;
+  const arr = currentUnit.phrases[gKey] || [];
+  if (arr.length === 0) {
+    const p = document.createElement("p");
+    p.className = "help";
+    p.textContent = "이 등급에 저장된 문장이 없습니다. [이 등급 1문장 새로 뽑기]를 눌러 추가해 보세요.";
+    body.appendChild(p);
+    return;
+  }
+
+  arr.forEach((sentence, sIdx) => {
+    const row = document.createElement("div");
+    row.className = "unit-edit-row";
+
+    const numBadge = document.createElement("span");
+    numBadge.className = "unit-status-pill";
+    numBadge.textContent = `${sIdx + 1}`;
+
+    const txtSpan = document.createElement("span");
+    txtSpan.style.flex = "1 1 320px";
+    txtSpan.style.fontSize = "13.5px";
+    txtSpan.style.lineHeight = "1.5";
+    txtSpan.textContent = sentence;
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "danger mini-btn";
+    delBtn.textContent = "삭제";
+    delBtn.onclick = () => {
+      const dbNow = loadJson(STORAGE_KEYS.MAIN_DB, {});
+      const targetList = (((dbNow[phraseEditorState.subject] || [])[safeUnitIdx] || {}).phrases || {})[gKey] || [];
+      targetList.splice(sIdx, 1);
+      dbNow[phraseEditorState.subject][safeUnitIdx].phrases[gKey] = targetList;
+      saveJson(STORAGE_KEYS.MAIN_DB, dbNow);
+      renderPhraseModalContent();
+      showStatus("문장을 삭제했습니다.", 2000);
+    };
+
+    row.appendChild(numBadge);
+    row.appendChild(txtSpan);
+    row.appendChild(delBtn);
+    body.appendChild(row);
+  });
+}
+
+async function handleGenerateSinglePoolSentence() {
+  const mainDb = loadJson(STORAGE_KEYS.MAIN_DB, {});
+  const sub = phraseEditorState.subject;
+  const unitIdx = phraseEditorState.unitIdx;
+  const gKey = phraseEditorState.grade;
+  const currentUnit = (mainDb[sub] || [])[unitIdx];
+  if (!currentUnit) return;
+
+  const existingList = (currentUnit.phrases && currentUnit.phrases[gKey]) ? currentUnit.phrases[gKey] : [];
+  showStatus(`[${sub} - ${currentUnit.unitName}] ${GRADE_LABELS[gKey]} 1문장을 생성 중입니다...`);
+
+  try {
+    const prompt = `
+초등학교 교사의 생활기록부 교과평어 문장 풀에 넣을 새 문장 1개만 작성하세요.
+과목: ${sub}, 단원: ${currentUnit.unitName}, 성취수준: ${GRADE_LABELS[gKey]}
+[규칙]
+1. 마침표가 1개만 있는 단일 문장(80~120자 내외)으로 '~함.' 또는 '~임.'으로 끝맺는다.
+2. 따옴표(", ')와 과한 미사여구('완벽', '탁월', '최고', '무척' 등)를 쓰지 않는다.
+3. 기존 문장과 겹치지 않게 작성한다.
+기존 문장: ${existingList.join(" / ")}
+반드시 JSON으로만 응답: {"sentence":"문장 1개"}`;
+
+    const res = await callGeminiJson([{ text: prompt }], 0.85);
+    const cleaned = cleanAndDeduplicateSentences([res && res.sentence ? res.sentence : ""]);
+    if (cleaned.length === 0) {
+      throw new Error("조건에 맞는 새 문장을 생성하지 못했습니다. 다시 시도해 주세요.");
+    }
+
+    const dbNow = loadJson(STORAGE_KEYS.MAIN_DB, {});
+    if (!dbNow[sub][unitIdx].phrases) dbNow[sub][unitIdx].phrases = { "1": [], "2": [], "3": [], "4": [] };
+    if (!Array.isArray(dbNow[sub][unitIdx].phrases[gKey])) dbNow[sub][unitIdx].phrases[gKey] = [];
+    dbNow[sub][unitIdx].phrases[gKey].push(cleaned[0]);
+    saveJson(STORAGE_KEYS.MAIN_DB, dbNow);
+
+    renderPhraseModalContent();
+    showStatus(`${GRADE_LABELS[gKey]} 문장 풀에 1문장을 추가했습니다.`, 3000);
+  } catch (err) {
+    hideStatus();
+    alert(err.message);
+  }
 }
