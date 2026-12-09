@@ -203,11 +203,11 @@
             <div class="dropdown-menu" id="reportGenMenu">
               <button type="button" class="dropdown-item" onclick="closeAllStep3Dropdowns(); handleGenerateCurrentSubjectReport();">
                 <span class="dropdown-item-title">✏️ 현재 과목만 평어 산출</span>
-                <span class="dropdown-item-desc">선택된 현재 과목의 학생 평어만 생성·갱신</span>
+                <span class="dropdown-item-desc">선택 과목 산출 (기존 평어 있으면 전체 재산출 여부 확인)</span>
               </button>
               <button type="button" class="dropdown-item" onclick="closeAllStep3Dropdowns(); handleGenerateAllReports();">
                 <span class="dropdown-item-title">📚 전체 과목 일괄 산출</span>
-                <span class="dropdown-item-desc">등록된 모든 과목의 평어를 한 번에 생성</span>
+                <span class="dropdown-item-desc">등록된 모든 과목의 미작성·점수변경 학생 평어를 일괄 생성</span>
               </button>
             </div>
           </div>
@@ -231,20 +231,13 @@
         </div>
       </div>
 
-      <div>
-        <label class="overwrite-option">
-          <input type="checkbox" id="overwriteReportsCheck" style="width:16px; height:16px;">
-          <span>점수 미수정 학생의 기존 '교과별 종합 평어' 문장도 전부 덮어쓰기 (미체크 시 기존·직접 수정 문장 유지)</span>
-        </label>
-      </div>
-
       <div class="drop-zone neis-drop-zone" id="neisScoreDropZone" onclick="document.getElementById('neisScoreFileInput').click()">
         <strong>📥 나이스 교과평가 엑셀 파일(.xlsx, .xls, .csv)을 한 개 또는 여러 개 동시에 여기로 드래그하거나 클릭해 불러오세요</strong>
       </div>
 
       <p class="help">
         • <strong>나이스 교과평가 엑셀 불러오기:</strong> 나이스에서 내려받은 교과별 평가 엑셀 파일을 올리면 <strong>교과를 자동 인식</strong>하여 해당 과목으로 자동 전환한 뒤 학생별 단계(<code>매우 우수</code>→1, <code>우수</code>→2, <code>보통</code>→3, <code>노력 요함</code>→4)를 자동 변환해 단원 점수 칸에 채웁니다.<br>
-        • <strong>화면에서 바로 평어 수정:</strong> 산출된 평어 칸을 클릭해 글자를 직접 고치면 <strong>실시간으로 자동 저장</strong>되며, 바로 엑셀 다운로드 시 수정된 문장으로 저장됩니다.
+        • <strong>실시간 맞춤법·명사형 종결 검수:</strong> 평어를 산출하거나 직접 수정할 때 <strong>명사형 종결(<code>~함.</code>·<code>~임.</code> 등) 여부와 자주 틀리는 맞춤법·띄어쓰기</strong>를 자동으로 점검해 배지로 알려줍니다.
       </p>
 
       <div class="report-box" id="reportResultBox" style="display:none;"></div>
@@ -298,8 +291,8 @@
           <h4><span class="guide-pill" style="background:#ffcb46;">3단계</span> 점수 입력 · 평어 산출 및 직접 수정 · 엑셀 다운로드</h4>
           <ul>
             <li><strong>점수 입력 및 나이스 엑셀 불러오기:</strong> 각 단원 칸에 <code>1</code>~<code>4</code>를 직접 입력하거나, 나이스 평가결과 엑셀 파일을 드래그/불러오기 하면 단계가 자동 변환되어 채워집니다.</li>
-            <li><strong>직접 수정 및 개별 재산출:</strong> 산출된 평어 칸을 클릭해 직접 글자를 고치면 실시간 자동 저장되며, 특정 학생만 다시 뽑으려면 맨 오른쪽 <strong>[재산출]</strong> 버튼을 누르세요.</li>
-            <li><strong>엑셀 다운로드:</strong> <strong>[📊 엑셀(.xlsx) 다운로드 ▼]</strong> 메뉴에서 <strong>현재 과목만</strong> 또는 <strong>전체 과목</strong>을 골라 저장할 수 있습니다.</li>
+            <li><strong>평어 산출 및 전체 재산출:</strong> <strong>[현재 과목만 평어 산출]</strong>을 누를 때 이미 평어가 있으면 기존 평어까지 전부 새로 뽑을지 확인 창으로 선택할 수 있습니다.</li>
+            <li><strong>실시간 검수 및 엑셀 다운로드:</strong> 명사형 종결 여부와 맞춤법·띄어쓰기 경고를 실시간으로 확인한 뒤 <strong>[📊 엑셀(.xlsx) 다운로드 ▼]</strong>에서 현재 과목 또는 전체 과목으로 저장합니다.</li>
           </ul>
         </div>
 
