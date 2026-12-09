@@ -71,7 +71,31 @@ function readSingleNeisFileRows(file) {
   });
 }
 
-function extractGradesFromNeisRows(rows, units, studentNoSet) {
+function isRowBelongingToSubject(rowJoined, sub, codePrefixMap) {
+  const normRow = String(rowJoined || "").replace(/\s+/g, "");
+  if (!normRow) return true;
+
+  const normSub = String(sub || "").replace(/\s+/g, "");
+  const targetCodeChars = Object.keys(codePrefixMap || {}).filter(ch => {
+    const candidates = codePrefixMap[ch] || [];
+    return candidates.some(cand => normSub.includes(cand.replace(/\s+/g, "")));
+  });
+
+  // 학교자율시간 등 표준 교과 코드가 매칭되지 않는 과목은 필터 제한 없이 허용
+  if (targetCodeChars.length === 0) {
+    return true;
+  }
+
+  // 표준 교과일 경우, 명백히 다른 교과 코드가 적힌 줄만 제외하고 코드가 없는 줄은 허용
+  const anyCodeMatch = normRow.match(/\[[1-6]([국사도수과실체음미영바슬즐통])\d{2}-\d{2}\]/);
+  if (anyCodeMatch && !targetCodeChars.includes(anyCodeMatch[1])) {
+    return false;
+  }
+
+  return true;
+}
+
+function extractGradesFromNeisRows(rows, units, studentNoSet, sub, codePrefixMap) {
   let isNeisVertical = false;
   let noCol = -1;
   let levelCol = -1;
@@ -94,8 +118,8 @@ function extractGradesFromNeisRows(rows, units, studentNoSet) {
     let currentNo = null;
     for (let r = 0; r < rows.length; r++) {
       const row = rows[r];
-      const rowJoined = row.map(c => String(c || "").trim()).join("");
-      if (!rowJoined) continue;
+      const rowJoined = row.map(c => String(c || "").trim()).join(" ");
+      if (!rowJoined.trim()) continue;
 
       const cellNoRaw = String(row[noCol] || "").trim();
       const cellLevelRaw = String(row[levelCol] || "").trim();
@@ -115,18 +139,18 @@ function extractGradesFromNeisRows(rows, units, studentNoSet) {
         }
       }
 
-      const parsedGrade = parseNeisGradeValue(cellLevelRaw);
-
       if (parsedNo !== null && studentNoSet.has(parsedNo)) {
         currentNo = parsedNo;
         if (!studentGradesMap[currentNo]) {
           studentGradesMap[currentNo] = [];
         }
+      }
+
+      if (currentNo !== null && isRowBelongingToSubject(rowJoined, sub, codePrefixMap)) {
+        const parsedGrade = parseNeisGradeValue(cellLevelRaw);
         if (parsedGrade !== null) {
           studentGradesMap[currentNo].push(parsedGrade);
         }
-      } else if (currentNo !== null && parsedGrade !== null) {
-        studentGradesMap[currentNo].push(parsedGrade);
       }
     }
   } else {
@@ -166,6 +190,23 @@ async function processNeisScoreFiles(fileList) {
     return alert("먼저 1단계에서 학생 명렬표를 등록해 주세요.");
   }
 
+  const codePrefixMap = {
+    "국": ["국어"],
+    "사": ["사회"],
+    "도": ["도덕"],
+    "수": ["수학"],
+    "과": ["과학"],
+    "실": ["실과"],
+    "체": ["체육"],
+    "음": ["음악"],
+    "미": ["미술"],
+    "영": ["영어"],
+    "바": ["바른 생활", "바른생활"],
+    "슬": ["슬기로운 생활", "슬기로운생활"],
+    "즐": ["즐거운 생활", "즐거운생활"],
+    "통": ["통합", "바른 생활", "슬기로운 생활", "즐거운 생활"]
+  };
+
   const studentNoSet = new Set(students.map(s => Number(s.no)));
   const allScores = loadJson(STORAGE_KEYS.SCORES_DATA, {});
   const summaries = [];
@@ -183,7 +224,7 @@ async function processNeisScoreFiles(fileList) {
       }
 
       const units = mainDb[sub];
-      const studentGradesMap = extractGradesFromNeisRows(rows, units, studentNoSet);
+      const studentGradesMap = extractGradesFromNeisRows(rows, units, studentNoSet, sub, codePrefixMap);
       const matchedNos = Object.keys(studentGradesMap).map(Number);
 
       if (matchedNos.length === 0) {
