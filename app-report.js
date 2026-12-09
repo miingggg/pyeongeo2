@@ -435,25 +435,7 @@ function autoResizeTextarea(el) {
   el.style.height = Math.max(58, el.scrollHeight + 2) + "px";
 }
 
-function ensureSingleSubjectExportButton() {
-  const excelBtn = document.querySelector(".excel-export-btn");
-  if (!excelBtn || !excelBtn.parentElement) return;
-  if (document.getElementById("singleSubjectExcelBtn")) return;
-
-  const singleBtn = document.createElement("button");
-  singleBtn.type = "button";
-  singleBtn.id = "singleSubjectExcelBtn";
-  singleBtn.className = "secondary";
-  singleBtn.style.padding = "9px 14px";
-  singleBtn.style.fontSize = "13.5px";
-  singleBtn.textContent = "📘 현재 과목만 엑셀";
-  singleBtn.onclick = handleDownloadCurrentSubjectExcel;
-  excelBtn.parentElement.insertBefore(singleBtn, excelBtn);
-}
-
 function handleSelectSubjectTab() {
-  ensureSingleSubjectExportButton();
-
   const container = document.getElementById("scoreGridContainer");
   container.textContent = "";
 
