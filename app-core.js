@@ -781,7 +781,7 @@ function handleStudentText() {
     }
     if (pendingNo !== null) {
       const name = line.trim();
-      if (name !== "성명" && name !== "이름") students.push({ no, name });
+      if (name !== "성명" && name !== "이름") students.push({ no: pendingNo, name });
       pendingNo = null;
     } else {
       return alert(`출석 번호 없이 이름만 입력된 줄("${line}")이 있어 저장을 거절했습니다.`);
@@ -842,7 +842,7 @@ async function processStudentFile(fileOrList) {
 }
 
 // ==========================================================================
-// 2단계: 평가도구 드래그·첨부 및 분류 · 단원별 생성 · DB 반영 · 문장 미리보기/교체
+// 2단계: 평가도구 드래그·첨부 및 분류 · 단원별 생성 · DB 반영 · 문장 직접 수정/교체
 // ==========================================================================
 function setEvalFileSelection(fileOrList) {
   const file = Array.isArray(fileOrList) ? fileOrList[0] : fileOrList;
@@ -1201,9 +1201,9 @@ ${rawContent}`;
 
     const existingSummary = ["1", "2", "3", "4"]
       .filter(g => deficits[g] > 0)
-      .map(g => `${g}등급 기존 문장(중복 금지): ${collected[g].join(" / ")}`)
+      .map(g => `${GRADE_LABELS[g]} 기존 문장(중복 금지): ${collected[g].join(" / ")}`)
       .join("\n");
-    const needDesc = Object.keys(deficits).map(g => `"${g}"등급: ${deficits[g] + 2}문장 추가`).join(", ");
+    const needDesc = Object.keys(deficits).map(g => `"${GRADE_LABELS[g]}"(${g}): ${deficits[g] + 2}문장 추가`).join(", ");
 
     const topUpPrompt = `
 [${subjectName} - ${unitName}] 단원의 평가도구 원문을 바탕으로 부족한 등급의 평어 문장만 추가로 생성하세요.
@@ -1656,7 +1656,7 @@ function renderMainSubjects(mainDb) {
 }
 
 // ==========================================================================
-// 단원별 등급 문장(25/15/5/5) 미리보기 · 삭제 · 1문장 추가 생성 모달
+// 단원별 등급 문장(25/15/5/5) 미리보기 · 직접 수정 · 삭제 · 1문장 추가 생성 모달
 // ==========================================================================
 function ensurePhraseModalElement() {
   if (document.getElementById("phraseModalBackdrop")) return;
@@ -1670,7 +1670,7 @@ function ensurePhraseModalElement() {
   backdrop.innerHTML = `
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="phraseModalTitle">
       <div class="modal-header">
-        <h3 id="phraseModalTitle">📝 단원별 등급 문장 미리보기 · 편집</h3>
+        <h3 id="phraseModalTitle">📝 단원별 등급 문장 미리보기 · 직접 수정</h3>
         <button class="danger" onclick="closePhraseModal()">닫기</button>
       </div>
       <div class="modal-body" id="phraseModalBody"></div>
@@ -1711,7 +1711,7 @@ function renderPhraseModalContent() {
   const currentUnit = units[safeUnitIdx];
   if (!currentUnit.phrases) currentUnit.phrases = { "1": [], "2": [], "3": [], "4": [] };
 
-  document.getElementById("phraseModalTitle").textContent = `📝 [${phraseEditorState.subject}] 문장 미리보기 · 교체`;
+  document.getElementById("phraseModalTitle").textContent = `📝 [${phraseEditorState.subject}] 문장 미리보기 · 직접 수정`;
 
   const topBar = document.createElement("div");
   topBar.className = "row";
@@ -1757,6 +1757,12 @@ function renderPhraseModalContent() {
   });
   body.appendChild(gradeTabs);
 
+  const guideNote = document.createElement("div");
+  guideNote.className = "help";
+  guideNote.style.marginBottom = "10px";
+  guideNote.textContent = "※ 각 문장 칸을 클릭해 글자를 고치면 즉시 자동 저장됩니다. ('~함.' 또는 '~임.'으로 끝맺어 주세요.)";
+  body.appendChild(guideNote);
+
   const gKey = phraseEditorState.grade;
   const arr = currentUnit.phrases[gKey] || [];
   if (arr.length === 0) {
@@ -1770,20 +1776,56 @@ function renderPhraseModalContent() {
   arr.forEach((sentence, sIdx) => {
     const row = document.createElement("div");
     row.className = "unit-edit-row";
+    row.style.alignItems = "flex-start";
 
     const numBadge = document.createElement("span");
     numBadge.className = "unit-status-pill";
+    numBadge.style.marginTop = "6px";
     numBadge.textContent = `${sIdx + 1}`;
 
-    const txtSpan = document.createElement("span");
-    txtSpan.style.flex = "1 1 320px";
-    txtSpan.style.fontSize = "13.5px";
-    txtSpan.style.lineHeight = "1.5";
-    txtSpan.textContent = sentence;
+    const editWrap = document.createElement("div");
+    editWrap.style.flex = "1 1 320px";
+    editWrap.style.display = "flex";
+    editWrap.style.flexDirection = "column";
+    editWrap.style.gap = "4px";
+
+    const ta = document.createElement("textarea");
+    ta.className = "report-editor";
+    ta.rows = 2;
+    ta.style.minHeight = "52px";
+    ta.value = sentence;
+
+    const meta = document.createElement("div");
+    meta.className = "report-meta";
+
+    const savedHint = document.createElement("span");
+    savedHint.textContent = "클릭하여 직접 수정 가능";
+
+    const lenSpan = document.createElement("span");
+    lenSpan.textContent = `글자 수: ${sentence.length}자`;
+
+    ta.addEventListener("input", () => {
+      const updated = ta.value;
+      lenSpan.textContent = `글자 수: ${updated.length}자`;
+
+      const dbNow = loadJson(STORAGE_KEYS.MAIN_DB, {});
+      if (dbNow[phraseEditorState.subject] && dbNow[phraseEditorState.subject][safeUnitIdx] && dbNow[phraseEditorState.subject][safeUnitIdx].phrases) {
+        dbNow[phraseEditorState.subject][safeUnitIdx].phrases[gKey][sIdx] = updated;
+        saveJson(STORAGE_KEYS.MAIN_DB, dbNow);
+        savedHint.className = "manual-tag";
+        savedHint.textContent = "수정 저장됨";
+      }
+    });
+
+    meta.appendChild(savedHint);
+    meta.appendChild(lenSpan);
+    editWrap.appendChild(ta);
+    editWrap.appendChild(meta);
 
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.className = "danger mini-btn";
+    delBtn.style.marginTop = "6px";
     delBtn.textContent = "삭제";
     delBtn.onclick = () => {
       const dbNow = loadJson(STORAGE_KEYS.MAIN_DB, {});
@@ -1796,7 +1838,7 @@ function renderPhraseModalContent() {
     };
 
     row.appendChild(numBadge);
-    row.appendChild(txtSpan);
+    row.appendChild(editWrap);
     row.appendChild(delBtn);
     body.appendChild(row);
   });
