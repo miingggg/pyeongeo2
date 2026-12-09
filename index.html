@@ -212,9 +212,22 @@
             </div>
           </div>
 
-          <button type="button" class="excel-export-btn" onclick="handleDownloadExcel()">
-            📊 엑셀(.xlsx) 다운로드
-          </button>
+          <div class="dropdown-group" id="excelExportDropdown">
+            <button type="button" class="excel-export-btn dropdown-trigger" onclick="toggleStep3Dropdown('excelExportMenu', event)">
+              <span>📊 엑셀(.xlsx) 다운로드</span>
+              <span class="caret">▼</span>
+            </button>
+            <div class="dropdown-menu" id="excelExportMenu">
+              <button type="button" class="dropdown-item" onclick="closeAllStep3Dropdowns(); handleDownloadCurrentSubjectExcel();">
+                <span class="dropdown-item-title">📘 현재 과목만 엑셀 다운로드</span>
+                <span class="dropdown-item-desc">선택된 작업 과목 1개 시트만 빠르게 저장</span>
+              </button>
+              <button type="button" class="dropdown-item" onclick="closeAllStep3Dropdowns(); handleDownloadExcel();">
+                <span class="dropdown-item-title">📚 전체 과목 엑셀 다운로드</span>
+                <span class="dropdown-item-desc">전과목 한눈에 보기 요약 시트 + 과목별 전체 시트 저장</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -277,7 +290,7 @@
             <li><strong>⚠️ 개인정보 제외:</strong> 학생 이름·학번이 없는 순수 평가기준·성취기준 원문만 입력해 주세요.</li>
             <li><strong>① 과목·단원 자동 분류:</strong> 평가도구 파일(<code>.hwp</code>, <code>.hwpx</code>, <code>.pdf</code>, <code>.txt</code>)을 첨부하거나 원문 텍스트를 넣은 뒤 <strong>[1단계: 첨부파일에서 과목·단원 분류하기]</strong>를 누릅니다.</li>
             <li><strong>② 이름 확인 및 평어 생성:</strong> 분류된 과목명·단원명을 확인(필요 시 수정)한 뒤 <strong>[평어 생성 시작]</strong>을 누르면 단원마다 <strong>매우잘함(25문장), 잘함(15문장), 보통(5문장), 노력요함(5문장)</strong>의 담백한 독립 장문(80~120자, <code>~함</code>·<code>~임</code> 종결)이 생성됩니다.</li>
-            <li><strong>③ 검증 및 DB 반영:</strong> 모든 단원이 <code>25/15/5/5</code> 기준을 충족한 과목만 <code>반영 가능</code>으로 표시됩니다. 반영 후 운영 DB 목록의 <strong>[문장 보기·편집]</strong>에서 문장을 확인·삭제하거나 1문장을 새로 뽑을 수 있습니다.</li>
+            <li><strong>③ 검증 및 DB 반영:</strong> 모든 단원이 <code>25/15/5/5</code> 기준을 충족한 과목만 <code>반영 가능</code>으로 표시됩니다. 반영 후 운영 DB 목록의 <strong>[문장 보기·편집]</strong>에서 문장을 바로 수정·삭제하거나 1문장을 새로 뽑을 수 있습니다.</li>
           </ul>
         </div>
 
@@ -286,7 +299,7 @@
           <ul>
             <li><strong>점수 입력 및 나이스 엑셀 불러오기:</strong> 각 단원 칸에 <code>1</code>~<code>4</code>를 직접 입력하거나, 나이스 평가결과 엑셀 파일을 드래그/불러오기 하면 단계가 자동 변환되어 채워집니다.</li>
             <li><strong>직접 수정 및 개별 재산출:</strong> 산출된 평어 칸을 클릭해 직접 글자를 고치면 실시간 자동 저장되며, 특정 학생만 다시 뽑으려면 맨 오른쪽 <strong>[재산출]</strong> 버튼을 누르세요.</li>
-            <li><strong>엑셀 다운로드:</strong> <strong>[📘 현재 과목만 엑셀]</strong>로 선택 과목만 받거나, <strong>[📊 엑셀(.xlsx) 다운로드]</strong>로 전과목 요약 및 과목별 시트를 저장할 수 있습니다.</li>
+            <li><strong>엑셀 다운로드:</strong> <strong>[📊 엑셀(.xlsx) 다운로드 ▼]</strong> 메뉴에서 <strong>현재 과목만</strong> 또는 <strong>전체 과목</strong>을 골라 저장할 수 있습니다.</li>
           </ul>
         </div>
 
