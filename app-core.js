@@ -1125,12 +1125,20 @@ function renderClassificationReview() {
   });
 }
 
+function stripMiddleDots(text) {
+  return String(text || "")
+    .replace(/\s*[·ㆍ・•‧∙]\s*/g, ", ")
+    .replace(/,\s*,+/g, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function cleanAndDeduplicateSentences(arr) {
   if (!Array.isArray(arr)) return [];
   const seen = new Set();
   const result = [];
   arr.forEach(raw => {
-    let s = String(raw || "").replace(/["']/g, "").trim();
+    let s = stripMiddleDots(String(raw || "").replace(/["']/g, ""));
     if (!s) return;
     const firstEndMatch = s.match(/^(.+?(?:함|임))\.(?:\s+.+)?$/);
     if (firstEndMatch) {
@@ -1164,7 +1172,7 @@ async function generateUnitPhrases(subjectName, unitName, rawContent) {
 1. 4개 등급("1": 매우잘함, "2": 잘함, "3": 보통, "4": 노력요함)의 문장 배열을 생성한다.
 2. 문장 개수는 무조건 "1": 25문장, "2": 15문장, "3": 5문장, "4": 5문장으로 서로 겹치지 않게 작성한다.
 3. 배열의 각 원소는 반드시 마침표가 1개만 있는 '단일 문장(1문장)'으로 80~120자 내외로 작성한다. (한 항목에 2문장 이상 이어 쓰기 절대 금지)
-4. 문장 내부에 큰따옴표(")나 작은따옴표(')를 절대 넣지 않는다.
+4. 문장 내부에 큰따옴표("), 작은따옴표('), 가운뎃점(·, ㆍ, • 등)을 절대 넣지 않는다. 단어를 나열할 때는 가운뎃점 대신 쉼표(,)나 '와/과', '및'을 사용한다.
 5. '완벽', '동학년 대비', '탁월', '영재성', '단연', '최고', '전문가 수준', '무척', '실수없이', '실수 없이' 등 과한 미사여구를 절대 쓰지 않고 담백하게 기술한다.
 6. 모든 문장은 반드시 '~함.' 또는 '~임.'으로 끝맺는다.
 7. 초등학교 교육과정 수준의 자연스러운 어휘만 사용한다.
@@ -1209,7 +1217,7 @@ ${rawContent}`;
 [${subjectName} - ${unitName}] 단원의 평가도구 원문을 바탕으로 부족한 등급의 평어 문장만 추가로 생성하세요.
 필요한 문장 수: ${needDesc}
 1. 아래 이미 생성된 문장과 의미나 표현이 겹치지 않는 새로운 독립 장문(80~120자)으로 작성한다.
-2. 큰따옴표("), 작은따옴표(') 및 과한 미사여구를 사용하지 않는다.
+2. 큰따옴표("), 작은따옴표('), 가운뎃점(·) 및 과한 미사여구를 절대 사용하지 않는다. (나열 시 쉼표나 조사 사용)
 3. 모든 문장은 '~함.' 또는 '~임.'으로 끝맺는다.
 ${existingSummary}
 반드시 JSON으로만 응답: {"phrases":{"1":[],"2":[],"3":[],"4":[]}}
@@ -1760,7 +1768,7 @@ function renderPhraseModalContent() {
   const guideNote = document.createElement("div");
   guideNote.className = "help";
   guideNote.style.marginBottom = "10px";
-  guideNote.textContent = "※ 각 문장 칸을 클릭해 글자를 고치면 즉시 자동 저장되며, 명사형 종결·맞춤법·띄어쓰기 검수 결과도 바로 표시됩니다.";
+  guideNote.textContent = "※ 각 문장 칸을 클릭해 글자를 고치면 즉시 자동 저장되며, 명사형 종결·맞춤법·띄어쓰기·가운뎃점 검수 결과도 바로 표시됩니다.";
   body.appendChild(guideNote);
 
   const gKey = phraseEditorState.grade;
@@ -1893,7 +1901,7 @@ async function handleGenerateSinglePoolSentence() {
 과목: ${sub}, 단원: ${currentUnit.unitName}, 성취수준: ${GRADE_LABELS[gKey]}
 [규칙]
 1. 마침표가 1개만 있는 단일 문장(80~120자 내외)으로 '~함.' 또는 '~임.'으로 끝맺는다.
-2. 따옴표(", ')와 과한 미사여구('완벽', '탁월', '최고', '무척' 등)를 쓰지 않는다.
+2. 따옴표(", '), 가운뎃점(·, ㆍ, • 등)과 과한 미사여구('완벽', '탁월', '최고', '무척' 등)를 절대 쓰지 않는다. (단어 나열 시 쉼표나 조사 사용)
 3. 기존 문장과 겹치지 않게 작성한다.
 기존 문장: ${existingList.join(" / ")}
 반드시 JSON으로만 응답: {"sentence":"문장 1개"}`;
